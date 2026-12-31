@@ -19,6 +19,138 @@ import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
 
+export interface EntryInfo {
+  readonly title: string;
+  readonly genre: string;
+  readonly controls: readonly string[];
+  readonly scoring: string;
+  readonly features: readonly string[];
+}
+
+export const ENTRY_INFO: EntryInfo = {
+  title: '一壶入魂 (Yi Hu Ru Hun — One Stone, All Heart)',
+  genre: 'Top-down 2D arcade curling duel (Sports / Physics)',
+  controls: [
+    'Throw: press and drag down from the red stone to aim and charge power, then release to launch',
+    'Sweep (扫冰): hold while your stone slides to reduce friction, straighten curl, and scrub a brush trail',
+    'Brake (刹车): double-tap while sliding for one hard brake per stone',
+    'Spin (旋向): choose left, right, or no spin before throwing (unlocked from level 4)',
+  ],
+  scoring:
+    'Real curling scoring across 6 stones per end (3 red vs. 3 yellow): only the side with the stone closest to the button scores, earning 1 point per in-house stone closer than the opponent\'s nearest stone; tied ends trigger a sudden-death stone, and frozen pears grant +1 bonus point.',
+  features: [
+    'Self-contained offline HTML5 Canvas 2D and synthesized WebAudio game in game/index.html with zero external dependencies',
+    '8 Northeast-China rink AI opponents with distinct attire, banter, and escalating throw, takeout, and sweeping skill',
+    '8 progressive levels plus endless mode featuring snow drifts, ice holes, frozen pears, tanghulu extra stones, patrolling geese, and ice slides',
+    'Live hammer and end scoreboard, trajectory guide, settlement ranks and titles, localStorage persistence, and built-in demo modes (?demo=clean, ?demo=1)',
+  ],
+};
+
+export interface EntryValidationResult {
+  readonly ok: boolean;
+  readonly screenshotsOk: boolean;
+  readonly images: readonly string[];
+  readonly indexHtmlBytes: number | null;
+  readonly indexHtmlWithinBudget: boolean;
+}
+
+const MIN_SCREENSHOTS = 3;
+const INDEX_HTML_BUDGET_BYTES = INDEX_HTML_MAX_BYTES; // 1 MiB (1024 KB)
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function isPngOrJpeg(filePath: string): boolean {
+  const head = Buffer.alloc(8);
+  let bytesRead = 0;
+  const fd = openSync(filePath, 'r');
+  try {
+    bytesRead = readSync(fd, head, 0, 8, 0);
+  } finally {
+    closeSync(fd);
+  }
+  const isPng = bytesRead === 8 && head.equals(PNG_SIGNATURE);
+  const isJpeg = bytesRead >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  return isPng || isJpeg;
+}
+
+function measureRegularFileBytes(filePath: string): number | null {
+  try {
+    const st = lstatSync(filePath);
+    return st.isFile() ? st.size : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates that `screenshotsDir` contains at least `minImages` valid PNG/JPEG files
+ * and that `indexHtmlPath` stays within the 1 MB budget, then logs a one-line summary.
+ */
+export function validateAndSummarizeEntry(
+  screenshotsDir: string,
+  indexHtmlPath = join(screenshotsDir, '..', 'game', 'index.html'),
+  minImages = MIN_SCREENSHOTS,
+  maxIndexBytes = INDEX_HTML_BUDGET_BYTES,
+): EntryValidationResult {
+  const images: string[] = [];
+  try {
+    if (existsSync(screenshotsDir) && lstatSync(screenshotsDir).isDirectory()) {
+      const names = readdirSync(screenshotsDir, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && !entry.name.startsWith('.'))
+        .map((entry) => entry.name)
+        .sort();
+      for (const name of names) {
+        try {
+          if (isPngOrJpeg(join(screenshotsDir, name))) images.push(name);
+        } catch {
+          // Leave I/O errors to buildDossier / refusalReport so existing error handling stays unchanged.
+        }
+      }
+    }
+  } catch {
+    // Leave directory-read errors to buildDossier / refusalReport.
+  }
+
+  const screenshotsOk = images.length >= minImages;
+  if (!screenshotsOk) {
+    console.warn(
+      `main.ts: screenshots/ contains ${images.length} valid image(s); expected at least ${minImages}.`,
+    );
+  }
+
+  const indexHtmlBytes = measureRegularFileBytes(indexHtmlPath);
+  const indexHtmlWithinBudget = indexHtmlBytes !== null && indexHtmlBytes <= maxIndexBytes;
+  const budgetKb = Math.round(maxIndexBytes / 1024);
+
+  let indexStatus: string;
+  if (indexHtmlBytes === null) {
+    console.warn(`main.ts: game/index.html is missing or not a regular file (1 MB / ${budgetKb} KB budget).`);
+    indexStatus = 'game/index.html missing (failed 1 MB budget check)';
+  } else {
+    const indexKb = (indexHtmlBytes / 1024).toFixed(1);
+    if (!indexHtmlWithinBudget) {
+      console.warn(
+        `main.ts: game/index.html is ${indexKb} KB (${indexHtmlBytes} bytes), exceeding the 1 MB (${budgetKb} KB) budget.`,
+      );
+    }
+    indexStatus = `game/index.html ${indexKb} KB (${indexHtmlWithinBudget ? 'under 1 MB budget' : 'over 1 MB budget'})`;
+  }
+
+  const screenshotStatus = screenshotsOk
+    ? `screenshots OK (${images.length}/${minImages}+: ${images.join(', ')})`
+    : `screenshots incomplete (${images.length}/${minImages} required)`;
+  console.log(
+    `${ENTRY_INFO.title} | ${ENTRY_INFO.genre} | ${ENTRY_INFO.features.length} features | ${screenshotStatus} | ${indexStatus}`,
+  );
+
+  return {
+    ok: screenshotsOk && indexHtmlWithinBudget,
+    screenshotsOk,
+    images,
+    indexHtmlBytes,
+    indexHtmlWithinBudget,
+  };
+}
+
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
@@ -26,6 +158,8 @@ mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
 if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+
+validateAndSummarizeEntry(join(here, 'screenshots'), join(here, 'game', 'index.html'));
 
 // The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
 // scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game
