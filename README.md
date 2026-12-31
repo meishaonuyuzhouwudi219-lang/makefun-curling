@@ -1,6 +1,8 @@
 # 一壶入魂 (One Stone, All Heart) — a Northeast curling duel
 
 [![make.fun](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
+[![rank](https://make.fun/badge/best-curling-game-20261228-2125/meishaonuyuzhouwudi219-lang/makefun-curling/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
+[![reward](https://make.fun/badge/best-curling-game-20261228-2125/meishaonuyuzhouwudi219-lang/makefun-curling/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 
 A complete, original curling game in one self-contained file, `game/index.html`
 (inline CSS and JS, hand-drawn Canvas 2D art, WebAudio-synthesized sound, no
